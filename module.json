@@ -1,0 +1,13 @@
+{
+  "alias": "oidc",
+  "icon": "vpn_key",
+  "version": "0.1.0",
+  "active": 1,
+  "providers": ["Modules\\Oidc\\Providers\\Main"],
+  "aliases": {},
+  "files": [],
+  "requires": [],
+  "reports": [],
+  "widgets": [],
+  "settings": []
+}

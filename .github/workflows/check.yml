@@ -1,0 +1,28 @@
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  module:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependency installation and audit
+        run: |
+          image=ghcr.io/librecodecoop/akaunting-docker-php@sha256:94a478100f5ebb5a79b28a2d377da45ec094ecfe16c8d9cf1a1f788fbb8da44d
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer -v "$PWD:/workspace" -w /workspace --entrypoint sh "$image" -ec 'composer validate --strict; composer install --prefer-dist --no-interaction --no-progress --no-scripts --no-plugins; composer audit --locked --no-interaction'
+      - name: Lint and isolated tests
+        run: |
+          image=ghcr.io/librecodecoop/akaunting-docker-php@sha256:94a478100f5ebb5a79b28a2d377da45ec094ecfe16c8d9cf1a1f788fbb8da44d
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/workspace" -w /workspace --entrypoint sh "$image" -ec 'find Domain Models Support Http Providers Routes Database Console config tests -name "*.php" -print0 | xargs -0 -n1 php -l; vendor/bin/phpunit --configuration phpunit.xml'
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Akaunting 3.3.2 native application integration
+        run: sh tests/run-native-integration.sh

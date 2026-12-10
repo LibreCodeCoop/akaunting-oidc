@@ -1,0 +1,31 @@
+#!/bin/sh
+# Disposable upstream-only application. No host credentials, services or data.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
+image=ghcr.io/librecodecoop/akaunting-docker-php@sha256:94a478100f5ebb5a79b28a2d377da45ec094ecfe16c8d9cf1a1f788fbb8da44d
+git clone --quiet --depth 1 --branch 3.3.2 https://github.com/akaunting/akaunting.git "$tmp/core"
+test "$(git -C "$tmp/core" rev-parse HEAD)" = 99c9c22799ae637c1ded44139301b23494fd99ab
+mkdir "$tmp/module"
+# Copy only the required package paths; never copy .env, local vendor or credentials.
+for f in composer.json module.json Domain Models Support Http Providers Routes Database Console config Resources tests; do
+    cp -R "$root/$f" "$tmp/module/"
+done
+cp "$root/tests/native/OidcModuleIntegration.php" "$tmp/core/tests/Feature/Auth/OidcModuleIntegrationTest.php"
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer \
+    -v "$tmp/core:/workspace" -v "$tmp/module:/module:ro" -w /workspace --entrypoint sh "$image" -ec '
+    composer config repositories.librecode-oidc '"'"'{"type":"path","url":"/module","options":{"symlink":false}}'"'"'
+    composer require "librecodecoop/akaunting-oidc:*@dev" --minimal-changes --no-scripts --no-plugins --no-interaction --prefer-dist --no-progress
+'
+# Run the actual core, real migrations, native guards and synthetic account/IdP.
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -e APP_ENV=testing -e APP_DEBUG=false -e APP_INSTALLED=true -e APP_URL=https://rp.example.test \
+    -e APP_KEY="base64:$(printf %s xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | base64)" \
+    -e DB_CONNECTION=sqlite -e DB_DATABASE=:memory: -e CACHE_DRIVER=array \
+    -e SESSION_DRIVER=array -e QUEUE_CONNECTION=sync -e MAIL_MAILER=array \
+    -v "$tmp/core:/workspace" -v "$tmp/module:/module:ro" -w /workspace --entrypoint sh "$image" -ec '
+    php artisan package:discover --no-ansi >/dev/null
+    php artisan route:list --path=oidc --no-ansi
+    vendor/bin/phpunit tests/Feature/Auth/OidcModuleIntegrationTest.php
+'
