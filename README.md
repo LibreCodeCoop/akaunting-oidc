@@ -19,7 +19,7 @@ The module is discovered by Laravel Composer package discovery before authentica
 
 ## Compatibility and verification
 
-PHP 8.3+, Laravel 10–12 declared by the package. Standalone tests exercise Laravel 12 with an in-memory database and a synthetic IdP signing real RSA JWTs. The upstream Akaunting 3.3.2 / Laravel 10.50.4 integration test uses the real core models, migrations, routes and session guard with synthetic accounts and IdP. The actual organization's IdP and its deployment topology still require staging validation. Laravel 11 and other database engines and provider implementations are not independently qualified.
+PHP 8.3+, Laravel 10–12 declared by the package. Standalone tests exercise Laravel 12 with an in-memory database and a synthetic IdP signing real RSA JWTs. The upstream Akaunting 3.3.2 / Laravel 10.50.4 integration suite uses real core models, migrations, routes, session guard and CreateUser job with synthetic accounts and IdP, capturing notifications in memory. The actual organization's IdP and its deployment topology still require staging validation. Laravel 11 and other database engines and provider implementations are not independently qualified.
 
 ```sh
 composer install

@@ -22,4 +22,4 @@ Rollback: desative AKAUNTING_OIDC_ENABLED e atualize o cache de configuração. 
 
 ## Estado de validação
 
-Testes isolados em PHP/Laravel com IdP sintético que emite JWT RSA, e teste de integração do core Akaunting 3.3.2 com a sessão nativa. Não equivalem à homologação real de Nextcloud, Authentik ou Keycloak. Consulte o [modelo de segurança e critérios de release](security.md) antes de qualquer implantação.
+Testes isolados em PHP/Laravel com IdP sintético que emite JWT RSA, e testes de integração do core Akaunting 3.3.2 com a sessão nativa e o job real CreateUser (notificações em memória). Não equivalem à homologação real de Nextcloud, Authentik ou Keycloak. Consulte o [modelo de segurança e critérios de release](security.md) antes de qualquer implantação.

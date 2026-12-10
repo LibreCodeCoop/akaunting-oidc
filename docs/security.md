@@ -15,7 +15,7 @@ This module handles authentication for a financial application. It is not an ide
 
 ## Limitations and release gate
 
-The standalone suite uses SQLite and a synthetic PSR-18 IdP with actual RSA signatures. It exercises protocol rejection, web session establishment, company isolation via native-like fixtures, logout, admin authorization, and JIT orchestration with a test double. The separate test runs the real Akaunting 3.3.2 application, migrations and native guard with synthetic accounts and IdP, not the actual LibreCode IdP, mail, browser frontend assets or finance data.
+The standalone suite uses SQLite and a synthetic PSR-18 IdP with actual RSA signatures. It exercises protocol rejection, web session establishment, company isolation via native-like fixtures, logout, admin authorization, and JIT orchestration with a test double. The separate suite runs the real Akaunting 3.3.2 application, migrations, native guard and CreateUser job with synthetic accounts and IdP; notifications are captured in memory. It does not exercise the actual LibreCode IdP, real mail, browser frontend assets or finance data.
 
 Before production: review code independently, confirm dependency advisories of the host core, test the intended database engine and actual IdP with browser login/logout and failure cases, verify reverse proxy/canonical URL, test recovery and existing API/MCP, and qualify native JIT invitation/plan behavior if enabling it. No guarantee of instant upstream offboarding without a supported logout notification: locally revoke and disable accounts when necessary.
 

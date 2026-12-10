@@ -73,4 +73,41 @@ final class OidcModuleIntegrationTest extends TestCase
         $this->get(route('dashboard',['company_id'=>$company->id]))->assertRedirect(route('login'));
         $this->assertGuest('web');
     }
+    public function testNativeProvisioningCreatesOnlyApprovedCompanyAndRole(): void
+    {
+        $actor=User::findOrFail(1);
+        $admin=\App\Models\Auth\Role::create(['name'=>'oidc-provisioner','display_name'=>'Test provisioner']);
+        $role=\App\Models\Auth\Role::create(['name'=>'oidc-accountant','display_name'=>'Test accountant']);
+        foreach (['create-auth-users','read-auth-roles'] as $name) {
+            $permission=\App\Models\Auth\Permission::create(['name'=>$name,'display_name'=>$name]);
+            $admin->permissions()->attach($permission->id);
+        }
+        $actor->attachRole($admin);
+        self::assertTrue($actor->can('create-auth-users'));
+        self::assertTrue($actor->can('read-auth-roles'));
+        config(['oidc.allow_jit'=>true,'oidc.provisioner_ids'=>[$actor->id],'oidc.provision_role_ids'=>[$role->id]]);
+        $provider=Provider::create([
+            'slug'=>'jit','label'=>'Synthetic IdP','icon'=>'key',
+            'issuer'=>IdentityProvider::ISSUER,'discovery_url'=>IdentityProvider::ISSUER.'/.well-known/openid-configuration',
+            'client_id'=>IdentityProvider::CLIENT,'client_secret'=>IdentityProvider::SECRET,
+            'auth_method'=>'client_secret_basic','signing_alg'=>'RS256','scopes'=>'openid profile email groups',
+            'endpoint_origins'=>[],'group_claim'=>'groups','required_groups'=>['Accounting'],
+            'group_mapping'=>[['group'=>'Accounting','company_ids'=>[1],'role_id'=>$role->id]],
+            'session_seconds'=>3600,'enabled'=>true,'auto_provision'=>true,'provisioner_id'=>$actor->id,
+        ])->refresh();
+        // Exercise the real job and database; notifications are captured in memory.
+        \Illuminate\Support\Facades\Notification::fake();
+        [$user,$session,$landing]=app(\Modules\Oidc\Domain\Authentication::class)->resolve($provider,[
+            'subject'=>IdentityProvider::SUBJECT,'sid'=>'native-jit','groups'=>['Accounting'],
+            'email'=>'jit@example.test','email_verified'=>true,'name'=>'Synthetic JIT user',
+            'id_token'=>null,'access_token'=>null,
+        ]);
+        self::assertSame('jit@example.test',$user->email);
+        self::assertSame([1],$user->companies()->pluck('companies.id')->map(fn ($id)=>(int)$id)->all());
+        self::assertSame([(int)$role->id],$user->roles()->pluck('roles.id')->map(fn ($id)=>(int)$id)->all());
+        self::assertSame(2,User::count());
+        self::assertSame((int)$user->id,$session->user_id);
+        self::assertTrue(Identity::firstOrFail()->oidc_only);
+        $this->assertGuest('web');
+    }
 }
