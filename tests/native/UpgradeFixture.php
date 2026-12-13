@@ -11,9 +11,20 @@ use Modules\Oidc\Models\Provider;
 require __DIR__.'/vendor/autoload.php';
 $app=require __DIR__.'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (config('database.default')!=='sqlite'
-    || config('database.connections.sqlite.database')!==__DIR__.'/upgrade-fixture.sqlite'
-    || config('app.env')!=='production') {
+// Laravel's console exception renderer may return zero for a standalone
+// PHP fixture. A failed invariant must terminate with a non-zero status.
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, $e->getMessage().PHP_EOL);
+    exit(1);
+});
+$sqlite=config('database.default')==='sqlite'
+    &&config('database.connections.sqlite.database')===__DIR__.'/upgrade-fixture.sqlite';
+$mysql=config('database.default')==='mysql'
+    &&config('database.connections.mysql.read.host')===['db']
+    &&config('database.connections.mysql.write.host')===['db']
+    &&config('database.connections.mysql.database')==='oidc_upgrade_fixture'
+    &&config('database.connections.mysql.username')==='fixture';
+if ((!$sqlite&&!$mysql)||config('app.env')!=='production') {
     throw new RuntimeException('Not a disposable upgrade fixture');
 }
 function check(bool $condition,string $message):void
@@ -22,7 +33,9 @@ function check(bool $condition,string $message):void
 }
 $tables=['companies','migrations','oidc_providers','oidc_identities','oidc_sessions','oidc_audit_events'];
 if ($argv[1]==='seed') {
-    check(config('version.patch')==='2','Expected source version');
+    $source=getenv('UPGRADE_FIXTURE_SOURCE');
+    check(in_array($source,['3.3.1','3.3.2'],true)&&config('version.patch')===substr($source,-1),'Expected source version');
+    if($mysql)check(str_starts_with(DB::selectOne('SELECT VERSION() AS version')->version,'9.5.0'),'Wrong fixture database version');
     // Create the ordinary company through the native model, not the user or
     // accounting tables. The module remains disabled throughout this test.
     $company=new Company();

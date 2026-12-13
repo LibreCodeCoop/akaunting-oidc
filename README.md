@@ -27,7 +27,7 @@ composer audit --locked
 composer test
 ```
 
-Use `sh tests/run-native-integration.sh` for a clean, Docker-isolated upstream integration run. This downloads the pinned source and installs its existing dependencies without suppressing advisories; tests run with networking disabled. The 3.3.2 run also qualifies the pinned 3.3.3 core reset, Composer manifest patch, production autoload/cache regeneration, native update:finish and migrations against a persistent SQLite fixture. It verifies disabled OIDC records, encrypted configuration and route discovery; this is not a full production upgrade of all installed modules or financial data. The upstream versions have inherited dependency advisories and must be assessed independently. The module's standalone lock is separate from the host application's lock.
+Use `sh tests/run-native-integration.sh` for a clean, Docker-isolated upstream integration run. This downloads the pinned source and installs its existing dependencies without suppressing advisories; tests run with networking disabled. The 3.3.2 run qualifies the pinned 3.3.3 core reset, Composer manifest patch, production autoload/cache regeneration, native update:finish and migrations against a persistent SQLite fixture. The separate 3.3.1 run qualifies the deployed-source upgrade against an isolated, pinned MySQL 9.5.0 database. It verifies disabled OIDC records, encrypted configuration and route discovery; this is not a full production upgrade of all installed modules or financial data. The upstream versions have inherited dependency advisories and must be assessed independently. The module's standalone lock is separate from the host application's lock.
 
 ## License
 
