@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Modules\Oidc\Console\DisableIdentity;
 use Modules\Oidc\Console\Prune;
 use Modules\Oidc\Domain\NativeUsers;
 use Modules\Oidc\Domain\Sessions;
@@ -76,7 +77,7 @@ final class Guest extends ServiceProvider
         });
 
         if ($this->app->runningInConsole()) {
-            $this->commands([Prune::class]);
+            $this->commands([Prune::class, DisableIdentity::class]);
             $this->callAfterResolving(Schedule::class, static function (Schedule $schedule): void {
                 $schedule->command('oidc:prune')->daily()->withoutOverlapping();
             });

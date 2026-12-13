@@ -83,6 +83,36 @@ final class IdentitySessionTest extends TestCase
         self::assertFalse($sessions->valid($b->id,$user->id));
     }
 
+    public function testCliDisablesOnlyAnExactIdentityAndRevokesItsSessions(): void
+    {
+        $provider=$this->provider();
+        $user=$this->user();
+        $link=$this->bind($provider,$user,IdentityProvider::SUBJECT,true);
+        $other=$this->bind($provider,$this->user(),'other-subject');
+        $sessions=app(Sessions::class);
+        $a=$sessions->create($provider,$link,$this->claims());
+        $b=$sessions->create($provider,$other,$this->claims(['subject'=>'other-subject']));
+        $args=['provider'=>$provider->slug,'subject'=>IdentityProvider::SUBJECT,'user-id'=>$user->id];
+        foreach ([
+            ['provider'=>'IDP'],
+            ['subject'=>'unknown'],
+            ['user-id'=>$other->user_id],
+        ] as $wrong) {
+            $this->artisan('oidc:disable',array_replace($args,$wrong))->assertExitCode(1);
+            self::assertTrue($sessions->valid($a->id,$user->id));
+        }
+        $this->artisan('oidc:disable',$args)->assertExitCode(0);
+        self::assertFalse($link->fresh()->enabled);
+        self::assertTrue($link->fresh()->oidc_only);
+        self::assertFalse($sessions->valid($a->id,$user->id));
+        self::assertTrue($sessions->valid($b->id,$other->user_id));
+        self::assertTrue($user->fresh()->enabled);
+        $this->artisan('oidc:disable',$args)->assertExitCode(0);
+        self::assertSame(1,DB::table('oidc_audit_events')->where('event','identity_disabled_cli')->count());
+        $this->expectExceptionMessage('identity_denied');
+        app(Authentication::class)->resolve($provider,$this->claims());
+    }
+
     public function testNativeLocalLoginBlockedOnlyForExplicitOidcOnlyIdentity(): void
     {
         $provider=$this->provider();
