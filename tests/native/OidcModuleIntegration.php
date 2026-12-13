@@ -14,7 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\CreatesApplication;
 
-require_once '/module/tests/Fixtures/IdentityProvider.php';
+require_once dirname(__DIR__, 3) . '/modules/Oidc/tests/Fixtures/IdentityProvider.php';
 
 /** Run inside a disposable upstream Akaunting checkout; never on production. */
 final class OidcModuleIntegrationTest extends TestCase
