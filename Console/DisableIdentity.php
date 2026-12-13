@@ -16,7 +16,7 @@ use Throwable;
 final class DisableIdentity extends Command
 {
     protected $signature = 'oidc:disable {provider} {subject} {user-id : Expected native user ID}';
-    protected $description = 'Disable an exact federated identity and revoke its OIDC sessions.';
+    protected $description = 'Disable an exact federated identity and revoke its OIDC sessions (use an audited operator shell).';
 
     public function handle(Sessions $sessions): int
     {
@@ -46,6 +46,8 @@ final class DisableIdentity extends Command
                 }
                 $count = $sessions->revokeIdentity((int) $identity->id);
                 if ($changed || $count > 0) {
+                    // The caller is an OS operator, not an authenticated Akaunting user.
+                    // Do not forge a native actor ID; correlate with the operator execution log.
                     Audit::record('identity_disabled_cli', 'success', (int) $provider->id, $userId);
                 }
                 return $count;

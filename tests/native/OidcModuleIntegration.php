@@ -12,6 +12,7 @@ use Modules\Oidc\Tests\Fixtures\IdentityProvider;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\CreatesApplication;
 
 require_once dirname(__DIR__, 3) . '/modules/Oidc/tests/Fixtures/IdentityProvider.php';
@@ -37,7 +38,13 @@ final class OidcModuleIntegrationTest extends TestCase
         $this->app['auth']->forgetGuards();
     }
 
-    public function testExplicitIdentityEntersRealAkauntingSessionAndBackchannelRevokesIt(): void
+    public static function revocationMethods(): array
+    {
+        return ['signed back-channel logout'=>[false], 'operator disablement'=>[true]];
+    }
+
+    #[DataProvider('revocationMethods')]
+    public function testExplicitIdentityEntersRealAkauntingSessionAndRevocationBlocksIt(bool $operator): void
     {
         $user=User::where('email','test@company.com')->firstOrFail();
         $company=$user->companies()->enabled()->firstOrFail();
@@ -68,7 +75,23 @@ final class OidcModuleIntegrationTest extends TestCase
         self::assertSame($userCount,User::count());
         self::assertSame((int)$user->id,OidcSession::firstOrFail()->user_id);
         $this->withUnencryptedCookie(config('session.cookie'),$response->getCookie(config('session.cookie'),false)->getValue());
-        $this->post('https://rp.example.test/oidc/backchannel/idp',['logout_token'=>$idp->logoutJwt()])->assertOk();
+        $session=OidcSession::firstOrFail();
+        self::assertNotNull($session->id_token);
+        self::assertNotNull($session->access_token);
+        if ($operator) {
+            $this->artisan('oidc:disable',[
+                'provider'=>'idp','subject'=>IdentityProvider::SUBJECT,'user-id'=>$user->id,
+            ])->assertExitCode(0);
+            self::assertFalse(Identity::firstOrFail()->enabled);
+        } else {
+            $this->post('https://rp.example.test/oidc/backchannel/idp',['logout_token'=>$idp->logoutJwt()])->assertOk();
+        }
+        $session->refresh();
+        self::assertNotNull($session->revoked_at);
+        self::assertNull($session->id_token);
+        self::assertNull($session->access_token);
+        self::assertSame($userCount,User::count());
+        self::assertTrue((bool)$user->fresh()->enabled);
         $this->app['auth']->forgetGuards();
         $this->get(route('dashboard',['company_id'=>$company->id]))->assertRedirect(route('login'));
         $this->assertGuest('web');
