@@ -19,7 +19,7 @@ The module is discovered by Laravel Composer package discovery before authentica
 
 ## Compatibility and verification
 
-PHP 8.3+, Laravel 10–12 declared by the package. Standalone tests exercise Laravel 12 with an in-memory database and a synthetic IdP signing real RSA JWTs. The upstream Akaunting 3.3.2 / Laravel 10.50.4 integration suite uses real core models, migrations, routes, session guard and CreateUser job with synthetic accounts and IdP, capturing notifications in memory. The actual organization's IdP and its deployment topology still require staging validation. Laravel 11 and other database engines and provider implementations are not independently qualified.
+PHP 8.3+, Laravel 10–12 declared by the package. Standalone tests exercise Laravel 12 with an in-memory database and a synthetic IdP signing real RSA JWTs. The upstream Akaunting 3.3.2 and 3.3.3 / Laravel 10 integration suite uses real core models, migrations, routes, session guard and CreateUser job with synthetic accounts and IdP, capturing notifications in memory. The actual organization's IdP and its deployment topology still require staging validation. Laravel 11 and other database engines and provider implementations are not independently qualified.
 
 ```sh
 composer install
@@ -27,7 +27,7 @@ composer audit --locked
 composer test
 ```
 
-Use `sh tests/run-native-integration.sh` for a clean, Docker-isolated upstream integration run. This downloads the pinned source and installs its existing dependencies without suppressing advisories; tests run with networking disabled. The upstream version has inherited dependency advisories and must be assessed independently. The module's standalone lock is separate from the host application's lock.
+Use `sh tests/run-native-integration.sh` for a clean, Docker-isolated upstream integration run. This downloads the pinned source and installs its existing dependencies without suppressing advisories; tests run with networking disabled. The 3.3.2 run also qualifies the pinned 3.3.3 core reset, Composer manifest patch, production autoload/cache regeneration, native update:finish and migrations against a persistent SQLite fixture. It verifies disabled OIDC records, encrypted configuration and route discovery; this is not a full production upgrade of all installed modules or financial data. The upstream versions have inherited dependency advisories and must be assessed independently. The module's standalone lock is separate from the host application's lock.
 
 ## License
 

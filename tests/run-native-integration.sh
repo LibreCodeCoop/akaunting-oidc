@@ -50,3 +50,48 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
     php artisan route:list --path=oidc --no-ansi
     vendor/bin/phpunit tests/Feature/Auth/OidcModuleIntegrationTest.php
 '
+
+if [ "$version" = 3.3.2 ]; then
+    cp "$root/tests/native/UpgradeFixture.php" "$tmp/core/upgrade-fixture.php"
+    touch "$tmp/core/upgrade-fixture.sqlite"
+    fixture_run() {
+        docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e APP_ENV=production -e APP_DEBUG=false -e APP_INSTALLED=true -e APP_URL=https://rp.example.test \
+            -e APP_KEY="base64:$(printf %s xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | base64)" \
+            -e DB_CONNECTION=sqlite -e DB_DATABASE=/workspace/upgrade-fixture.sqlite \
+            -e CACHE_DRIVER=array -e SESSION_DRIVER=array -e QUEUE_CONNECTION=sync -e MAIL_MAILER=array \
+            -v "$tmp/core:/workspace" -w /workspace --entrypoint sh "$image" -ec "$1"
+    }
+    fixture_run 'php artisan migrate --force --no-interaction; php upgrade-fixture.php seed'
+
+    # Switch only the disposable checkout to the pinned target. Resolve its
+    # lock and exercise the same local patch hook as the Docker updater.
+    git -C "$tmp/core" fetch --quiet --depth 1 origin refs/tags/3.3.3
+    target=03fcf3e63dcb1724825974f8bcc9c2a9104b542d
+    test "$(git -C "$tmp/core" rev-parse FETCH_HEAD^{commit})" = "$target"
+    git -C "$tmp/core" reset --hard "$target"
+    test -f "$tmp/core/modules/Oidc/module.json"
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer \
+        -v "$tmp/core:/workspace" -w /workspace --entrypoint sh "$image" -ec '
+        composer config repositories.librecode-oidc '"'"'{"type":"path","url":"modules/Oidc","options":{"symlink":false}}'"'"'
+        composer require "librecodecoop/akaunting-oidc:*@dev" --minimal-changes --no-scripts --no-plugins --no-interaction --prefer-dist --no-progress
+        mkdir -p /tmp/locked-patches /tmp/no-core-patches
+        git diff -- composer.json composer.lock > /tmp/locked-patches/10-composer.patch
+        test -s /tmp/locked-patches/10-composer.patch
+        sha256sum composer.json composer.lock > /tmp/manifest.sha256
+        git restore --source HEAD -- composer.json composer.lock
+        PATCH_DIR=/tmp/no-core-patches LOCAL_PATCH_DIR=/tmp/locked-patches /usr/local/bin/apply-patches.sh
+        composer install --no-dev --no-scripts --no-plugins --no-interaction --prefer-dist --no-progress
+        sha256sum -c /tmp/manifest.sha256
+    '
+    fixture_run '
+        # Match the native Composer prod hook. It invalidates the cached
+        # provider manifest before Artisan loads the no-dev dependency set.
+        COMPOSER_HOME=/tmp/composer composer dump-autoload --no-dev --no-plugins --no-interaction
+        php artisan update:finish core 1 3.3.3 3.3.2 --no-interaction
+        php artisan migrate --force --no-interaction
+        php artisan optimize:clear
+        php upgrade-fixture.php check
+        php artisan route:list --path=oidc --no-ansi
+    '
+fi
