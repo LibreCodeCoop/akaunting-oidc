@@ -96,7 +96,18 @@ final class OidcModuleIntegrationTest extends TestCase
         $this->get(route('dashboard',['company_id'=>$company->id]))->assertRedirect(route('login'));
         $this->assertGuest('web');
     }
-    public function testNativeProvisioningCreatesOnlyApprovedCompanyAndRole(): void
+    public static function onboardingProfiles(): array
+    {
+        return [
+            'approved'=>[[], true],
+            'unverified email'=>[['email_verified'=>false], false],
+            'existing local email'=>[['email'=>'test@company.com'], false],
+            'outside authorized group'=>[['groups'=>['Other']], false],
+        ];
+    }
+
+    #[DataProvider('onboardingProfiles')]
+    public function testNativeProvisioningThroughFirstLogin(array $profile, bool $allowed): void
     {
         $actor=User::findOrFail(1);
         $admin=\App\Models\Auth\Role::create(['name'=>'oidc-provisioner','display_name'=>'Test provisioner']);
@@ -118,19 +129,50 @@ final class OidcModuleIntegrationTest extends TestCase
             'group_mapping'=>[['group'=>'Accounting','company_ids'=>[1],'role_id'=>$role->id]],
             'session_seconds'=>3600,'enabled'=>true,'auto_provision'=>true,'provisioner_id'=>$actor->id,
         ])->refresh();
-        // Exercise the real job and database; notifications are captured in memory.
+        // Exercise the HTTP callback, verified UserInfo and real native job.
         \Illuminate\Support\Facades\Notification::fake();
-        [$user,$session,$landing]=app(\Modules\Oidc\Domain\Authentication::class)->resolve($provider,[
-            'subject'=>IdentityProvider::SUBJECT,'sid'=>'native-jit','groups'=>['Accounting'],
-            'email'=>'jit@example.test','email_verified'=>true,'name'=>'Synthetic JIT user',
-            'id_token'=>null,'access_token'=>null,
-        ]);
-        self::assertSame('jit@example.test',$user->email);
+        $idp=new IdentityProvider();
+        $idp->profileOverrides=array_replace(['email'=>'jit@example.test'], $profile);
+        $this->app->instance(Protocol::class,new Protocol($idp));
+        $start=$this->get('https://rp.example.test/oidc/login/jit');
+        $start->assertStatus(302);
+        $params=$idp->acceptAuthorization($start->headers->get('Location'));
+        $this->withUnencryptedCookie(config('session.cookie'),$start->getCookie(config('session.cookie'),false)->getValue());
+        $this->app['auth']->forgetGuards();
+        $response=$this->get('https://rp.example.test/oidc/callback/jit?'.http_build_query([
+            'state'=>$params['state'],'code'=>'authorization-code','iss'=>IdentityProvider::ISSUER,
+        ]));
+        if (!$allowed) {
+            $response->assertRedirect(route('login'));
+            $this->assertGuest('web');
+            self::assertSame(1,User::count());
+            self::assertSame(0,Identity::count());
+            self::assertSame(0,OidcSession::count());
+            self::assertSame(0,DB::table('oidc_provisioned_emails')->count());
+            return;
+        }
+        $user=User::where('email','jit@example.test')->firstOrFail();
+        $response->assertRedirect(route('dashboard',['company_id'=>1]));
+        $this->assertAuthenticatedAs($user,'web');
+        self::assertNotSame((int)$actor->id,(int)$user->id);
         self::assertSame([1],$user->companies()->pluck('companies.id')->map(fn ($id)=>(int)$id)->all());
         self::assertSame([(int)$role->id],$user->roles()->pluck('roles.id')->map(fn ($id)=>(int)$id)->all());
         self::assertSame(2,User::count());
-        self::assertSame((int)$user->id,$session->user_id);
-        self::assertTrue(Identity::firstOrFail()->oidc_only);
-        $this->assertGuest('web');
+        self::assertSame((int)$user->id,OidcSession::firstOrFail()->user_id);
+        $identity=Identity::firstOrFail();
+        self::assertTrue($identity->oidc_only);
+        self::assertSame(IdentityProvider::SUBJECT,$identity->subject);
+        self::assertSame((int)$user->id,$identity->user_id);
+        // A second verified resolution reuses the binding instead of creating
+        // another user, even when a profile's email changes.
+        [$same]=app(\Modules\Oidc\Domain\Authentication::class)->resolve($provider,[
+            'subject'=>IdentityProvider::SUBJECT,'sid'=>'repeat-jit','groups'=>['Accounting'],
+            'email'=>'changed@example.test','email_verified'=>true,'name'=>'Changed profile',
+            'id_token'=>null,'access_token'=>null,
+        ]);
+        self::assertSame((int)$user->id,(int)$same->id);
+        self::assertSame(2,User::count());
+        self::assertSame(1,Identity::count());
+        self::assertSame('jit@example.test',$user->fresh()->email);
     }
 }
