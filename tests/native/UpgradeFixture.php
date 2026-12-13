@@ -11,9 +11,18 @@ use Modules\Oidc\Models\Provider;
 require __DIR__.'/vendor/autoload.php';
 $app=require __DIR__.'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (config('database.default')!=='sqlite'
-    || config('database.connections.sqlite.database')!==__DIR__.'/upgrade-fixture.sqlite'
-    || config('app.env')!=='production') {
+// Laravel's console exception renderer may return zero for a standalone
+// PHP fixture. A failed invariant must terminate with a non-zero status.
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, $e->getMessage().PHP_EOL);
+    exit(1);
+});
+$mysql=config('database.default')==='mysql'
+    &&config('database.connections.mysql.read.host')===['db']
+    &&config('database.connections.mysql.write.host')===['db']
+    &&config('database.connections.mysql.database')==='oidc_upgrade_fixture'
+    &&config('database.connections.mysql.username')==='fixture';
+if (!$mysql||config('app.env')!=='production') {
     throw new RuntimeException('Not a disposable upgrade fixture');
 }
 function check(bool $condition,string $message):void
@@ -22,7 +31,9 @@ function check(bool $condition,string $message):void
 }
 $tables=['companies','migrations','oidc_providers','oidc_identities','oidc_sessions','oidc_audit_events'];
 if ($argv[1]==='seed') {
-    check(config('version.patch')==='2','Expected source version');
+    $source=getenv('UPGRADE_FIXTURE_SOURCE');
+    check($source==='3.3.1'&&config('version.patch')==='1','Expected source version');
+    check(str_starts_with(DB::selectOne('SELECT VERSION() AS version')->version,'9.5.0'),'Wrong fixture database version');
     // Create the ordinary company through the native model, not the user or
     // accounting tables. The module remains disabled throughout this test.
     $company=new Company();
@@ -30,6 +41,33 @@ if ($argv[1]==='seed') {
     $company->enabled=true;
     $company->saveQuietly();
     check($company->id===1,'Expected fixture company ID');
+    // Real 3.3.2 data migration: items created from invoice lines may
+    // reference income categories. Each company must get its own default.
+    $second=new Company();
+    $second->domain='second.example.test';
+    $second->enabled=true;
+    $second->saveQuietly();
+    check($second->id===2,'Expected second fixture company');
+    foreach ([1,2] as $companyId) {
+        $default=DB::table('categories')->insertGetId([
+            'company_id'=>$companyId,'name'=>'General','type'=>'item',
+            'color'=>'#000000','enabled'=>true,
+        ]);
+        $income=DB::table('categories')->insertGetId([
+            'company_id'=>$companyId,'name'=>'Sales','type'=>'income',
+            'color'=>'#000000','enabled'=>true,
+        ]);
+        DB::table('items')->insert([
+            'company_id'=>$companyId,'name'=>'Legacy item','sku'=>'legacy',
+            'category_id'=>$income,'sale_price'=>123.45,'purchase_price'=>67.89,
+            'enabled'=>true,
+        ]);
+        DB::table('items')->insert([
+            'company_id'=>$companyId,'name'=>'Correct item','sku'=>'correct',
+            'category_id'=>$default,'sale_price'=>22.50,'purchase_price'=>11.25,
+            'enabled'=>true,
+        ]);
+    }
     $provider=Provider::create([
         'slug'=>'fixture','label'=>'Upgrade fixture',
         'issuer'=>'https://idp.example.test',
@@ -57,6 +95,7 @@ if ($argv[1]==='seed') {
     ]);
     $snapshot=[];
     foreach ($tables as $table) $snapshot[$table]=DB::table($table)->orderBy('id')->get()->toArray();
+    $snapshot['item_values']=DB::table('items')->select('id','company_id','sku','sale_price','purchase_price')->orderBy('id')->get()->toArray();
     file_put_contents(__DIR__.'/upgrade-snapshot.json',json_encode($snapshot,JSON_THROW_ON_ERROR));
     echo "PERSISTED_FIXTURE_CREATED\n";
 } else {
@@ -65,6 +104,15 @@ if ($argv[1]==='seed') {
     foreach ($tables as $table) {
         check(json_encode(DB::table($table)->orderBy('id')->get())===json_encode($snapshot[$table]),"Unexpected change to $table");
     }
+    check(json_encode(DB::table('items')->select('id','company_id','sku','sale_price','purchase_price')->orderBy('id')->get())===json_encode($snapshot['item_values']),'Item ownership or amounts changed');
+    foreach ([1,2] as $companyId) {
+        $default=DB::table('categories')->where('company_id',$companyId)->where('type','item')->value('id');
+        $setting=DB::table('settings')->where('company_id',$companyId)->where('key','default.item_category')->whereNull('deleted_at')->value('value');
+        check((string)$setting===(string)$default,"Missing migrated default for company $companyId");
+        $ids=DB::table('items')->where('company_id',$companyId)->pluck('category_id')->map(fn($id)=>(int)$id)->all();
+        check($ids=== [(int)$default,(int)$default],"Items not migrated to own company category");
+    }
+    echo "MULTI_COMPANY_DATA_MIGRATION_OK\n";
     $provider=Provider::where('slug','fixture')->firstOrFail();
     check($provider->client_secret==='fixture-only','Encryption key changed');
     check(!$provider->enabled&&!config('oidc.enabled'),'Module unexpectedly enabled');
