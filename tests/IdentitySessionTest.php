@@ -90,7 +90,9 @@ final class IdentitySessionTest extends TestCase
         $link=$this->bind($provider,$user,IdentityProvider::SUBJECT,true);
         $other=$this->bind($provider,$this->user(),'other-subject');
         $sessions=app(Sessions::class);
-        $a=$sessions->create($provider,$link,$this->claims());
+        $a=$sessions->create($provider,$link,$this->claims(['id_token'=>'synthetic-id','access_token'=>'synthetic-access']));
+        self::assertSame('synthetic-id',$a->fresh()->id_token);
+        self::assertSame('synthetic-access',$a->fresh()->access_token);
         $b=$sessions->create($provider,$other,$this->claims(['subject'=>'other-subject']));
         $args=['provider'=>$provider->slug,'subject'=>IdentityProvider::SUBJECT,'user-id'=>$user->id];
         foreach ([
@@ -105,6 +107,10 @@ final class IdentitySessionTest extends TestCase
         self::assertFalse($link->fresh()->enabled);
         self::assertTrue($link->fresh()->oidc_only);
         self::assertFalse($sessions->valid($a->id,$user->id));
+        $revoked=$a->fresh();
+        self::assertNotNull($revoked->revoked_at);
+        self::assertNull($revoked->id_token);
+        self::assertNull($revoked->access_token);
         self::assertTrue($sessions->valid($b->id,$other->user_id));
         self::assertTrue($user->fresh()->enabled);
         $this->artisan('oidc:disable',$args)->assertExitCode(0);
