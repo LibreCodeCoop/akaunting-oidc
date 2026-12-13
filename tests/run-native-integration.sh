@@ -5,8 +5,14 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
 image=ghcr.io/librecodecoop/akaunting-docker-php@sha256:94a478100f5ebb5a79b28a2d377da45ec094ecfe16c8d9cf1a1f788fbb8da44d
-git clone --quiet --depth 1 --branch 3.3.2 https://github.com/akaunting/akaunting.git "$tmp/core"
-test "$(git -C "$tmp/core" rev-parse HEAD)" = 99c9c22799ae637c1ded44139301b23494fd99ab
+version=${1:-3.3.2}
+case "$version" in
+    3.3.2) revision=99c9c22799ae637c1ded44139301b23494fd99ab;;
+    3.3.3) revision=03fcf3e63dcb1724825974f8bcc9c2a9104b542d;;
+    *) echo 'Unqualified upstream version' >&2; exit 1;;
+esac
+git clone --quiet --depth 1 --branch "$version" https://github.com/akaunting/akaunting.git "$tmp/core"
+test "$(git -C "$tmp/core" rev-parse HEAD)" = "$revision"
 mkdir -p "$tmp/core/modules/Oidc"
 # Copy only the required package paths; never copy .env, local vendor or credentials.
 for f in composer.json module.json Domain Models Support Http Providers Routes Database Console config Resources tests; do

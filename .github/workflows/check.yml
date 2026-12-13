@@ -24,5 +24,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Akaunting 3.3.2 native application integration
-        run: sh tests/run-native-integration.sh
+      - name: Akaunting native application integration
+        run: |
+          sh tests/run-native-integration.sh 3.3.2
+          sh tests/run-native-integration.sh 3.3.3
